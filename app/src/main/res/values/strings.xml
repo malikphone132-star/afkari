@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">أفكاري</string>
+    <string name="notification_channel_name">تذكير الأفكار المنسية</string>
+    <string name="notification_channel_desc">تنبيهات محلية لطيفة تذكرك بالأفكار التي لم تراجعها منذ فترة.</string>
+</resources>
