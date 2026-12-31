@@ -125,6 +125,7 @@ class ReminderWorker(
                     sampleTitle = overdue.firstOrNull()?.idea?.title
                 )
             }
+            com.afkari.app.widget.AfkariWidgetProvider.updateAllWidgets(applicationContext)
             Result.success()
         } catch (_: Throwable) {
             Result.success()

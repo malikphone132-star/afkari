@@ -85,4 +85,19 @@ class BackupSerializationTest {
         assertEquals(1, restored[0].items.size)
         assertEquals("نص صحيح", restored[0].items[0].content)
     }
+
+    @Test
+    fun sanitizeFileNameKeepsArabicAndStripsForbiddenChars() {
+        val cleaned = com.afkari.app.data.media.MediaStorageManager.sanitizeFileName(
+            "تسجيل/السيارة:*?\"<>|  مهم...",
+            fallback = "afkari"
+        )
+        assertEquals("تسجيل السيارة مهم", cleaned)
+
+        val empty = com.afkari.app.data.media.MediaStorageManager.sanitizeFileName(
+            "///:::***",
+            fallback = "فكرة"
+        )
+        assertEquals("فكرة", empty)
+    }
 }

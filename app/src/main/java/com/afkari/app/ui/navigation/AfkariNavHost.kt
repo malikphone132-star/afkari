@@ -34,7 +34,10 @@ private object Routes {
 @Composable
 fun AfkariNavHost(
     app: AfkariApplication,
-    openOverdueInitially: Boolean
+    openOverdueInitially: Boolean,
+    pendingWidgetAction: String?,
+    onConsumeOverdue: () -> Unit,
+    onConsumeWidgetAction: () -> Unit
 ) {
     val navController = rememberNavController()
 
@@ -51,6 +54,9 @@ fun AfkariNavHost(
             HomeScreen(
                 viewModel = vm,
                 openOverdueInitially = openOverdueInitially,
+                pendingWidgetAction = pendingWidgetAction,
+                onConsumeOverdue = onConsumeOverdue,
+                onConsumeWidgetAction = onConsumeWidgetAction,
                 onOpenIdea = { ideaId, action ->
                     navController.navigate(Routes.detail(ideaId, action))
                 }

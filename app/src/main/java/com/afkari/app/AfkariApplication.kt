@@ -8,12 +8,16 @@ import com.afkari.app.data.media.AudioPlayerManager
 import com.afkari.app.data.media.AudioRecorderManager
 import com.afkari.app.data.media.MediaStorageManager
 import com.afkari.app.data.prefs.AppPreferences
+import com.afkari.app.data.prefs.ThemeMode
 import com.afkari.app.data.repo.IdeaRepository
 import com.afkari.app.reminder.ReminderNotificationHelper
 import com.afkari.app.util.CrashLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class AfkariApplication : Application() {
@@ -32,6 +36,9 @@ class AfkariApplication : Application() {
     lateinit var backupManager: BackupManager
         private set
 
+    private val _themeMode = MutableStateFlow(ThemeMode.LIGHT)
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
@@ -39,6 +46,8 @@ class AfkariApplication : Application() {
         CrashLogger.install(this)
 
         preferences = AppPreferences(this)
+        _themeMode.value = preferences.themeMode
+
         database = AfkariDatabase.getInstance(this)
         mediaStorage = MediaStorageManager(this)
         repository = IdeaRepository(database.ideaDao(), mediaStorage)
@@ -56,6 +65,11 @@ class AfkariApplication : Application() {
                 CrashLogger.log(this@AfkariApplication, "SeedData", it)
             }
         }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        preferences.themeMode = mode
+        _themeMode.value = mode
     }
 
     override fun onTrimMemory(level: Int) {

@@ -86,6 +86,7 @@ class IdeaDetailViewModel(
             audioPlayer.stop()
             audioRecorder.cancelRecording()
             repository.deleteIdea(ideaId)
+            com.afkari.app.widget.AfkariWidgetProvider.updateAllWidgets(app)
             onDeleted()
         }
     }
@@ -93,6 +94,7 @@ class IdeaDetailViewModel(
     fun dismissReminder() {
         viewModelScope.launch(errorHandler) {
             repository.dismissReminder(ideaId)
+            com.afkari.app.widget.AfkariWidgetProvider.updateAllWidgets(app)
             _events.emit("تم تجاهل التنبيه لهذه الفكرة")
         }
     }
@@ -100,6 +102,7 @@ class IdeaDetailViewModel(
     fun markReviewed() {
         viewModelScope.launch(errorHandler) {
             repository.markReviewed(ideaId)
+            com.afkari.app.widget.AfkariWidgetProvider.updateAllWidgets(app)
             _events.emit("تم تحديث تاريخ مراجعة الفكرة")
         }
     }
@@ -244,10 +247,70 @@ class IdeaDetailViewModel(
         val current = uiState.value.ideaWithItems ?: return
         viewModelScope.launch(errorHandler) {
             backupManager.exportIdeaTextToUri(current, destinationUri)
-                .onSuccess { _events.emit("تم تصدير الفكرة إلى جهازك بنجاح") }
+                .onSuccess { _events.emit("تم تصدير الملخص النصي بنجاح") }
                 .onFailure { err ->
                     CrashLogger.log(app, "ExportIdeaText", err)
                     _events.emit(err.message ?: "تعذّر تصدير الفكرة")
+                }
+        }
+    }
+
+    fun exportIdeaToFolder(treeUri: Uri) {
+        val current = uiState.value.ideaWithItems ?: return
+        viewModelScope.launch(errorHandler) {
+            backupManager.exportIdeaToFolder(current, treeUri)
+                .onSuccess { count ->
+                    _events.emit("تم تصدير $count عنصر داخل مجلد \"${current.idea.title}\" كل عنصر بصيغته الأصلية")
+                }
+                .onFailure { err ->
+                    CrashLogger.log(app, "ExportIdeaFolder", err)
+                    _events.emit(err.message ?: "تعذّر التصدير إلى المجلد المحدد")
+                }
+        }
+    }
+
+    fun prepareSingleMediaShare(item: IdeaItemEntity, onReady: (Uri, String, String) -> Unit) {
+        val fallbackExt = when (item.type) {
+            com.afkari.app.data.model.IdeaItemType.IMAGE -> "jpg"
+            com.afkari.app.data.model.IdeaItemType.AUDIO -> "m4a"
+            else -> "bin"
+        }
+        val fallbackLabel = when (item.type) {
+            com.afkari.app.data.model.IdeaItemType.IMAGE -> "صورة_مرفقة"
+            com.afkari.app.data.model.IdeaItemType.AUDIO -> "تسجيل_صوتي"
+            else -> "ملف_مرفق"
+        }
+        val defaultMime = when (item.type) {
+            com.afkari.app.data.model.IdeaItemType.IMAGE -> "image/jpeg"
+            com.afkari.app.data.model.IdeaItemType.AUDIO -> "audio/mp4"
+            else -> "application/octet-stream"
+        }
+        viewModelScope.launch(errorHandler) {
+            val desiredName = item.displayName?.takeIf { it.isNotBlank() } ?: fallbackLabel
+            val prepared = mediaStorage.prepareShareableFile(
+                filePath = item.filePath,
+                desiredName = desiredName,
+                mimeType = item.mimeType ?: defaultMime,
+                fallbackExt = fallbackExt
+            )
+            if (prepared != null) {
+                onReady(prepared.first, prepared.second, desiredName)
+            } else {
+                _events.emit("تعذّر تجهيز الملف للمشاركة")
+            }
+        }
+    }
+
+    fun prepareAllItemsShare(onReady: (ArrayList<Uri>, String, String) -> Unit) {
+        val current = uiState.value.ideaWithItems ?: return
+        viewModelScope.launch(errorHandler) {
+            backupManager.buildIdeaMultiShareBundle(current)
+                .onSuccess { bundle ->
+                    onReady(bundle.uris, bundle.mimeType, current.idea.title)
+                }
+                .onFailure { err ->
+                    CrashLogger.log(app, "MultiShare", err)
+                    _events.emit(err.message ?: "تعذّر تجهيز الملفات للمشاركة")
                 }
         }
     }

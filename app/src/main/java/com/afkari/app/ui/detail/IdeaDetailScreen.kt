@@ -113,6 +113,7 @@ import com.afkari.app.data.model.IdeaItemType
 import com.afkari.app.reminder.ReminderHelper
 import com.afkari.app.ui.components.ConfirmDeleteDialog
 import com.afkari.app.ui.components.EditTextItemDialog
+import com.afkari.app.ui.components.ExportIdeaDialog
 import com.afkari.app.ui.components.FullScreenImageDialog
 import com.afkari.app.ui.components.IdeaTitleDialog
 import com.afkari.app.ui.components.LiveRecordingWaveform
@@ -146,6 +147,7 @@ fun IdeaDetailScreen(
     var showRenameIdeaDialog by remember { mutableStateOf(false) }
     var showDeleteIdeaDialog by remember { mutableStateOf(false) }
     var showPhotoSourceDialog by remember { mutableStateOf(false) }
+    var showExportIdeaDialog by remember { mutableStateOf(false) }
     var textItemToEdit by remember { mutableStateOf<IdeaItemEntity?>(null) }
     var mediaItemToRename by remember { mutableStateOf<IdeaItemEntity?>(null) }
     var itemToDelete by remember { mutableStateOf<IdeaItemEntity?>(null) }
@@ -247,6 +249,14 @@ fun IdeaDetailScreen(
         }
     }
 
+    val exportFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            viewModel.exportIdeaToFolder(treeUri)
+        }
+    }
+
     // Trigger quick action when arriving from Home bottom dock
     LaunchedEffect(uiState.ideaWithItems?.idea?.id, initialQuickAction) {
         if (!didRunInitialAction && uiState.ideaWithItems != null && !initialQuickAction.isNullOrBlank()) {
@@ -318,8 +328,7 @@ fun IdeaDetailScreen(
                             scope.launch { snackbarHostState.showSnackbar("تم نسخ كامل نص الفكرة") }
                         },
                         onExportLocal = {
-                            val safeName = ideaWithItems.idea.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(40)
-                            exportTextLauncher.launch("$safeName.txt")
+                            showExportIdeaDialog = true
                         },
                         onRename = { showRenameIdeaDialog = true },
                         onTogglePin = { viewModel.togglePin(ideaWithItems.idea.isPinned) },
@@ -376,7 +385,11 @@ fun IdeaDetailScreen(
                                         mediaStorage = viewModel.mediaStorage,
                                         onOpenFullScreen = { viewerImageItem = item },
                                         onRenameCaption = { mediaItemToRename = item },
-                                        onShare = { shareMediaItem(context, viewModel.mediaStorage, item) },
+                                        onShare = {
+                                            viewModel.prepareSingleMediaShare(item) { uri, mime, label ->
+                                                launchSingleShare(context, uri, mime, label)
+                                            }
+                                        },
                                         onDelete = { itemToDelete = item }
                                     )
                                     IdeaItemType.AUDIO -> AudioEntryCard(
@@ -384,13 +397,22 @@ fun IdeaDetailScreen(
                                         playbackState = playbackState,
                                         onTogglePlay = { viewModel.toggleAudio(item) },
                                         onSeek = { pos -> viewModel.seekAudio(item.id, pos) },
+                                        onShare = {
+                                            viewModel.prepareSingleMediaShare(item) { uri, mime, label ->
+                                                launchSingleShare(context, uri, mime, label)
+                                            }
+                                        },
                                         onRename = { mediaItemToRename = item },
                                         onDelete = { itemToDelete = item }
                                     )
                                     IdeaItemType.FILE -> FileEntryCard(
                                         item = item,
                                         onOpen = { openMediaItem(context, viewModel.mediaStorage, item, snackbarHostState, scope) },
-                                        onShare = { shareMediaItem(context, viewModel.mediaStorage, item) },
+                                        onShare = {
+                                            viewModel.prepareSingleMediaShare(item) { uri, mime, label ->
+                                                launchSingleShare(context, uri, mime, label)
+                                            }
+                                        },
                                         onRename = { mediaItemToRename = item },
                                         onDelete = { itemToDelete = item }
                                     )
@@ -491,6 +513,35 @@ fun IdeaDetailScreen(
                 }
             }
         }
+    }
+
+    // Export Idea Dialog (Folder / Multi-file share / Text only)
+    if (showExportIdeaDialog && ideaWithItems != null) {
+        ExportIdeaDialog(
+            ideaTitle = ideaWithItems.idea.title,
+            textCount = ideaWithItems.textCount,
+            imageCount = ideaWithItems.imageCount,
+            audioCount = ideaWithItems.audioCount,
+            fileCount = ideaWithItems.fileCount,
+            onExportToFolder = {
+                showExportIdeaDialog = false
+                runCatching { exportFolderLauncher.launch(null) }.onFailure {
+                    scope.launch { snackbarHostState.showSnackbar("تعذّر فتح مدير الملفات لاختيار مجلد") }
+                }
+            },
+            onShareAllFiles = {
+                showExportIdeaDialog = false
+                viewModel.prepareAllItemsShare { uris, mime, title ->
+                    launchMultiShare(context, uris, mime, title)
+                }
+            },
+            onExportTextOnly = {
+                showExportIdeaDialog = false
+                val safeName = ideaWithItems.idea.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(40)
+                exportTextLauncher.launch("$safeName.txt")
+            },
+            onDismiss = { showExportIdeaDialog = false }
+        )
     }
 
     // Full screen zoomable image viewer
@@ -741,8 +792,8 @@ private fun TextEntryCard(
             .soft3DSurface(
                 shape = RoundedCornerShape(22.dp),
                 elevation = 7.dp,
-                topColor = Color(0xFFFFFBF4),
-                bottomColor = Color(0xFFF3E9DA)
+                topColor = AfkariColors.CardTop,
+                bottomColor = AfkariColors.CardBottom
             )
             .padding(16.dp)
     ) {
@@ -872,6 +923,7 @@ private fun AudioEntryCard(
     playbackState: AudioPlaybackState,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
+    onShare: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -984,6 +1036,7 @@ private fun AudioEntryCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
         ) {
+            MiniActionPill(icon = Icons.Rounded.Share, label = "مشاركة", onClick = onShare)
             MiniActionPill(icon = Icons.Rounded.Edit, label = "تعديل/تسمية", onClick = onRename)
             MiniActionPill(
                 icon = Icons.Rounded.DeleteOutline,
@@ -1167,8 +1220,8 @@ private fun BottomComposerBar(
                     .soft3DSurface(
                         shape = RoundedCornerShape(29.dp),
                         elevation = 9.dp,
-                        topColor = Color(0xFFFFF5EE),
-                        bottomColor = Color(0xFFF6E0D3)
+                        topColor = AfkariColors.RecorderTop,
+                        bottomColor = AfkariColors.RecorderBottom
                     )
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1310,17 +1363,37 @@ private fun sharePlainText(context: Context, title: String, body: String) {
     }
 }
 
-private fun shareMediaItem(context: Context, mediaStorage: MediaStorageManager, item: IdeaItemEntity) {
+private fun launchSingleShare(context: Context, uri: android.net.Uri, mimeType: String, label: String) {
     runCatching {
-        val file = mediaStorage.resolveFile(item.filePath) ?: return
-        if (!file.exists()) return
-        val uri = mediaStorage.getFileProviderUri(file)
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = item.mimeType ?: "*/*"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(context.contentResolver, label, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "مشاركة ${item.displayName ?: "الملف"}"))
+        context.startActivity(Intent.createChooser(intent, "مشاركة $label"))
+    }
+}
+
+private fun launchMultiShare(context: Context, uris: ArrayList<android.net.Uri>, mimeType: String, title: String) {
+    if (uris.isEmpty()) return
+    if (uris.size == 1) {
+        launchSingleShare(context, uris.first(), mimeType, title)
+        return
+    }
+    runCatching {
+        val clip = ClipData.newUri(context.contentResolver, title, uris.first())
+        for (i in 1 until uris.size) {
+            clip.addItem(ClipData.Item(uris[i]))
+        }
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = mimeType
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "مشاركة ملفات: $title"))
     }
 }
 

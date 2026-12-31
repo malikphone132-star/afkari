@@ -21,14 +21,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FolderCopy
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.afkari.app.data.model.IdeaWithItems
+import com.afkari.app.data.prefs.ThemeMode
 import com.afkari.app.reminder.ReminderHelper
 import com.afkari.app.ui.theme.AfkariColors
 
@@ -232,11 +240,15 @@ fun ConfirmDeleteDialog(
 
 @Composable
 fun SettingsDialog(
+    themeMode: ThemeMode,
     thresholdDays: Int,
     notificationsEnabled: Boolean,
     crashLogText: String,
+    canPinWidget: Boolean,
+    onChangeThemeMode: (ThemeMode) -> Unit,
     onChangeThreshold: (Int) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
+    onPinWidget: () -> Unit,
     onExportBackupZip: () -> Unit,
     onImportBackupZip: () -> Unit,
     onClearCrashLog: () -> Unit,
@@ -248,7 +260,7 @@ fun SettingsDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 580.dp)
+                .heightIn(max = 620.dp)
                 .soft3DSurface(shape = RoundedCornerShape(28.dp), elevation = 14.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(20.dp)
@@ -274,7 +286,7 @@ fun SettingsDialog(
                         shape = RoundedCornerShape(18.dp),
                         elevation = 3.dp,
                         topColor = AfkariColors.OfflinePillBg,
-                        bottomColor = Color(0xFFEFD9B7)
+                        bottomColor = AfkariColors.OfflinePillBottom
                     )
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -291,6 +303,45 @@ fun SettingsDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = AfkariColors.OfflinePillInk
                 )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Text("المظهر (الوضع الليلي والنهاري):", style = MaterialTheme.typography.titleSmall)
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    Triple(ThemeMode.LIGHT, "نهاري", Icons.Rounded.LightMode),
+                    Triple(ThemeMode.DARK, "ليلي", Icons.Rounded.DarkMode),
+                    Triple(ThemeMode.SYSTEM, "تلقائي", Icons.Rounded.BrightnessAuto)
+                ).forEach { (mode, label, icon) ->
+                    val selected = themeMode == mode
+                    Soft3DPillButton(
+                        isAccent = selected,
+                        contentPaddingHorizontal = 8.dp,
+                        contentPaddingVertical = 7.dp,
+                        onClick = { onChangeThemeMode(mode) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (selected) Color.White else AfkariColors.InkPrimary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) Color.White else AfkariColors.InkPrimary
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -379,6 +430,25 @@ fun SettingsDialog(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("استعادة", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+
+            if (canPinWidget) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Soft3DPillButton(
+                    onClick = onPinWidget,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.Widgets,
+                            contentDescription = null,
+                            tint = AfkariColors.SageDeep,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("إضافة ويدجت الاختصارات للشاشة الرئيسية", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -568,3 +638,100 @@ fun ForgottenIdeasDialog(
         }
     }
 }
+
+@Composable
+fun ExportIdeaDialog(
+    ideaTitle: String,
+    textCount: Int,
+    imageCount: Int,
+    audioCount: Int,
+    fileCount: Int,
+    onExportToFolder: () -> Unit,
+    onShareAllFiles: () -> Unit,
+    onExportTextOnly: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .soft3DSurface(shape = RoundedCornerShape(28.dp), elevation = 14.dp)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("تصدير محلي للفكرة", style = MaterialTheme.typography.titleLarge)
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "إغلاق", tint = AfkariColors.InkSecondary)
+                }
+            }
+
+            Text(
+                text = "سيتم تصدير محتويات \"$ideaTitle\" كل عنصر بصيغته الأصلية:\n" +
+                    "• نصوص (.txt): $textCount  • صور: $imageCount  • صوتيات (.m4a): $audioCount  • ملفات: $fileCount",
+                style = MaterialTheme.typography.bodySmall,
+                color = AfkariColors.InkSecondary
+            )
+
+            Soft3DPillButton(
+                isAccent = true,
+                onClick = onExportToFolder,
+                contentPaddingHorizontal = 16.dp,
+                contentPaddingVertical = 12.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.FolderCopy, contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text("حفظ في مجلد (كل عنصر بصيغته)", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                        Text("ينشئ مجلداً باسم الفكرة ويضع النص والصورة والصوت والملفات منفصلة", fontSize = 11.sp, color = Color.White.copy(alpha = 0.9f))
+                    }
+                }
+            }
+
+            Soft3DPillButton(
+                onClick = onShareAllFiles,
+                contentPaddingHorizontal = 16.dp,
+                contentPaddingVertical = 11.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, tint = AfkariColors.SageDeep, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text("مشاركة جميع الملفات معاً", style = MaterialTheme.typography.labelLarge)
+                        Text("إرسال النص كملف .txt والصوت كـ .m4a والصور كصور لتطبيق آخر", fontSize = 11.sp, color = AfkariColors.InkSecondary)
+                    }
+                }
+            }
+
+            Soft3DPillButton(
+                onClick = onExportTextOnly,
+                contentPaddingHorizontal = 16.dp,
+                contentPaddingVertical = 10.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Description, contentDescription = null, tint = AfkariColors.InkSecondary, modifier = Modifier.size(19.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text("حفظ ملخص نصي فقط (.txt)", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+

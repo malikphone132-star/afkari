@@ -9,6 +9,9 @@
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
+# Keep AppWidgetProvider
+-keep public class * extends android.appwidget.AppWidgetProvider { *; }
+
 # Keep Kotlin metadata and coroutines
 -keepattributes Signature, InnerClasses, EnclosingMethod
 -keepattributes *Annotation*

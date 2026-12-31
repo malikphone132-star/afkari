@@ -2,6 +2,7 @@ package com.afkari.app.data.backup
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import com.afkari.app.data.db.IdeaDao
 import com.afkari.app.data.media.MediaStorageManager
 import com.afkari.app.data.model.IdeaEntity
@@ -200,6 +201,188 @@ class BackupManager(
                 out.bufferedWriter(Charsets.UTF_8).use { writer ->
                     writer.write(text)
                 }
+            }
+        }
+
+    /**
+     * Exports every item inside an idea to a user-chosen folder via Storage Access Framework,
+     * preserving each item's native file format (.txt for notes, .jpg/.png for images, .m4a for audio, original for files).
+     */
+    suspend fun exportIdeaToFolder(ideaWithItems: IdeaWithItems, treeUri: Uri): Result<Int> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val resolver = appContext.contentResolver
+                val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+
+                val folderName = MediaStorageManager.sanitizeFileName(ideaWithItems.idea.title, fallback = "فكرة")
+                val targetFolderUri = DocumentsContract.createDocument(
+                    resolver,
+                    parentDocUri,
+                    DocumentsContract.Document.MIME_TYPE_DIR,
+                    folderName
+                ) ?: parentDocUri
+
+                var exportedCount = 0
+                val sorted = ideaWithItems.sortedItems
+
+                sorted.forEachIndexed { index, item ->
+                    val prefix = String.format(java.util.Locale.US, "%02d_", index + 1)
+                    when (item.type) {
+                        IdeaItemType.TEXT -> {
+                            val cleanText = item.content.trim()
+                            if (cleanText.isNotEmpty()) {
+                                val fileUri = DocumentsContract.createDocument(
+                                    resolver,
+                                    targetFolderUri,
+                                    "text/plain",
+                                    "${prefix}ملاحظة.txt"
+                                ) ?: return@forEachIndexed
+                                resolver.openOutputStream(fileUri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                                    it.write(cleanText)
+                                }
+                                exportedCount++
+                            }
+                        }
+                        IdeaItemType.IMAGE, IdeaItemType.AUDIO, IdeaItemType.FILE -> {
+                            val sourceFile = mediaStorage.resolveFile(item.filePath) ?: return@forEachIndexed
+                            if (!sourceFile.exists() || !sourceFile.isFile) return@forEachIndexed
+
+                            val fallbackExt = when (item.type) {
+                                IdeaItemType.IMAGE -> "jpg"
+                                IdeaItemType.AUDIO -> "m4a"
+                                else -> "bin"
+                            }
+                            val fallbackLabel = when (item.type) {
+                                IdeaItemType.IMAGE -> "صورة"
+                                IdeaItemType.AUDIO -> "تسجيل_صوتي"
+                                else -> "ملف"
+                            }
+                            val defaultMime = when (item.type) {
+                                IdeaItemType.IMAGE -> "image/jpeg"
+                                IdeaItemType.AUDIO -> "audio/mp4"
+                                else -> "application/octet-stream"
+                            }
+
+                            val ext = sourceFile.extension.lowercase().ifBlank {
+                                mediaStorage.resolveExtension(item.displayName.orEmpty(), item.mimeType.orEmpty(), fallbackExt)
+                            }
+                            val rawBase = item.displayName?.trim().orEmpty()
+                                .let { if (it.lowercase().endsWith(".$ext")) it.dropLast(ext.length + 1) else it }
+                                .ifBlank { fallbackLabel }
+                            val fileName = "${prefix}${MediaStorageManager.sanitizeFileName(rawBase, maxLen = 40, fallback = fallbackLabel)}.$ext"
+                            val mime = item.mimeType?.takeIf { it.isNotBlank() && it != "*/*" } ?: defaultMime
+
+                            val destUri = DocumentsContract.createDocument(
+                                resolver,
+                                targetFolderUri,
+                                mime,
+                                fileName
+                            ) ?: return@forEachIndexed
+
+                            sourceFile.inputStream().buffered().use { ins ->
+                                resolver.openOutputStream(destUri)?.buffered()?.use { outs ->
+                                    ins.copyTo(outs)
+                                }
+                            }
+                            exportedCount++
+                        }
+                    }
+                }
+
+                if (exportedCount == 0) {
+                    throw IllegalStateException("لا توجد عناصر قابلة للتصدير داخل هذه الفكرة")
+                }
+                exportedCount
+            }
+        }
+
+    data class MultiShareBundle(
+        val uris: ArrayList<Uri>,
+        val mimeType: String
+    )
+
+    /**
+     * Builds a list of real FileProvider URIs for every item in an idea so sharing via
+     * ACTION_SEND_MULTIPLE delivers notes as .txt, photos as images, voice notes as .m4a, and files in their original format.
+     */
+    suspend fun buildIdeaMultiShareBundle(ideaWithItems: IdeaWithItems): Result<MultiShareBundle> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val uris = ArrayList<Uri>()
+                val mimeTypes = mutableSetOf<String>()
+                val sorted = ideaWithItems.sortedItems
+
+                val textNotes = sorted.filter { it.type == IdeaItemType.TEXT && it.content.isNotBlank() }
+                if (textNotes.isNotEmpty()) {
+                    val textBody = buildString {
+                        appendLine(ideaWithItems.idea.title)
+                        appendLine("—".repeat(20))
+                        textNotes.forEachIndexed { idx, note ->
+                            if (idx > 0) appendLine()
+                            appendLine(note.content.trim())
+                        }
+                    }.trim()
+                    val txtUri = mediaStorage.writeTempTextFile(ideaWithItems.idea.title, textBody)
+                    uris.add(txtUri)
+                    mimeTypes.add("text/plain")
+                }
+
+                sorted.forEachIndexed { index, item ->
+                    when (item.type) {
+                        IdeaItemType.IMAGE -> {
+                            val name = item.displayName ?: "صورة_${index + 1}"
+                            val prepared = mediaStorage.prepareShareableFile(
+                                filePath = item.filePath,
+                                desiredName = name,
+                                mimeType = item.mimeType ?: "image/jpeg",
+                                fallbackExt = "jpg"
+                            )
+                            if (prepared != null) {
+                                uris.add(prepared.first)
+                                mimeTypes.add(prepared.second)
+                            }
+                        }
+                        IdeaItemType.AUDIO -> {
+                            val name = item.displayName ?: "تسجيل_صوتي_${index + 1}"
+                            val prepared = mediaStorage.prepareShareableFile(
+                                filePath = item.filePath,
+                                desiredName = name,
+                                mimeType = item.mimeType ?: "audio/mp4",
+                                fallbackExt = "m4a"
+                            )
+                            if (prepared != null) {
+                                uris.add(prepared.first)
+                                mimeTypes.add(prepared.second)
+                            }
+                        }
+                        IdeaItemType.FILE -> {
+                            val name = item.displayName ?: "ملف_${index + 1}"
+                            val prepared = mediaStorage.prepareShareableFile(
+                                filePath = item.filePath,
+                                desiredName = name,
+                                mimeType = item.mimeType ?: "application/octet-stream",
+                                fallbackExt = "bin"
+                            )
+                            if (prepared != null) {
+                                uris.add(prepared.first)
+                                mimeTypes.add(prepared.second)
+                            }
+                        }
+                    }
+                }
+
+                if (uris.isEmpty()) {
+                    throw IllegalStateException("لا توجد عناصر لمشاركتها في هذه الفكرة")
+                }
+
+                val combinedMime = when {
+                    mimeTypes.size == 1 -> mimeTypes.first()
+                    mimeTypes.all { it.startsWith("image/") } -> "image/*"
+                    mimeTypes.all { it.startsWith("audio/") } -> "audio/*"
+                    else -> "*/*"
+                }
+                MultiShareBundle(uris = uris, mimeType = combinedMime)
             }
         }
 

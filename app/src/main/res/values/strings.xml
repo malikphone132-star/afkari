@@ -3,4 +3,5 @@
     <string name="app_name">أفكاري</string>
     <string name="notification_channel_name">تذكير الأفكار المنسية</string>
     <string name="notification_channel_desc">تنبيهات محلية لطيفة تذكرك بالأفكار التي لم تراجعها منذ فترة.</string>
+    <string name="widget_description">اختصارات سريعة لإضافة فكرة جديدة أو ملاحظة نصية أو صورة أو تسجيل صوتي أو مراجعة الأفكار القديمة.</string>
 </resources>

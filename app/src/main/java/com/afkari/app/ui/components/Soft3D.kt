@@ -57,9 +57,9 @@ fun Modifier.soft3DInset(
     .background(
         Brush.verticalGradient(
             listOf(
-                Color(0xFFE7DBC9),
+                AfkariColors.WellTop,
                 backgroundColor,
-                Color(0xFFF6EFE6)
+                AfkariColors.WellBottom
             )
         ),
         shape
@@ -68,8 +68,8 @@ fun Modifier.soft3DInset(
         width = 1.dp,
         brush = Brush.verticalGradient(
             listOf(
-                AfkariColors.ShadowSoft.copy(alpha = 0.65f),
-                AfkariColors.HighlightLight.copy(alpha = 0.8f)
+                AfkariColors.ShadowSoft.copy(alpha = if (AfkariColors.isDark) 0.85f else 0.65f),
+                AfkariColors.HighlightLight.copy(alpha = if (AfkariColors.isDark) 0.5f else 0.8f)
             )
         ),
         shape = shape
@@ -93,7 +93,7 @@ fun Modifier.sagePeachGradient(shape: Shape = RoundedCornerShape(20.dp)): Modifi
         ),
         shape
     )
-    .border(1.dp, AfkariColors.HighlightLight.copy(alpha = 0.55f), shape)
+    .border(1.dp, Color.White.copy(alpha = if (AfkariColors.isDark) 0.25f else 0.55f), shape)
 
 fun Modifier.audioCard3D(shape: Shape = RoundedCornerShape(22.dp)): Modifier = this
     .shadow(
@@ -107,13 +107,13 @@ fun Modifier.audioCard3D(shape: Shape = RoundedCornerShape(22.dp)): Modifier = t
         Brush.horizontalGradient(
             listOf(
                 AfkariColors.AudioTerracotta,
-                Color(0xFFB5A78A),
+                AfkariColors.AudioMid,
                 AfkariColors.AudioSage
             )
         ),
         shape
     )
-    .border(1.dp, AfkariColors.HighlightLight.copy(alpha = 0.45f), shape)
+    .border(1.dp, Color.White.copy(alpha = if (AfkariColors.isDark) 0.2f else 0.45f), shape)
 
 @Composable
 fun Soft3DCircleButton(

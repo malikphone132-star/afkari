@@ -10,19 +10,26 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
+import com.afkari.app.data.prefs.ThemeMode
 import com.afkari.app.reminder.ReminderNotificationHelper
 import com.afkari.app.ui.navigation.AfkariNavHost
-import com.afkari.app.ui.theme.AfkariColors
 import com.afkari.app.ui.theme.AfkariTheme
+import com.afkari.app.ui.theme.DarkAfkariPalette
+import com.afkari.app.ui.theme.LightAfkariPalette
+import com.afkari.app.widget.AfkariWidgetProvider
 
 class MainActivity : ComponentActivity() {
 
     private var openOverdue by mutableStateOf(false)
+    private var widgetAction by mutableStateOf<String?>(null)
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -33,18 +40,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(
-                AfkariColors.CanvasTop.toArgb(),
-                AfkariColors.CanvasTop.toArgb()
-            ),
-            navigationBarStyle = SystemBarStyle.light(
-                AfkariColors.CanvasBottom.toArgb(),
-                AfkariColors.CanvasBottom.toArgb()
-            )
-        )
-
-        openOverdue = intent?.getBooleanExtra(ReminderNotificationHelper.EXTRA_OPEN_OVERDUE, false) == true
+        consumeIntentExtras(intent)
 
         // Ask politely for notification permission on Android 13+ on first launch
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -59,10 +55,37 @@ class MainActivity : ComponentActivity() {
 
         val app = application as AfkariApplication
         setContent {
-            AfkariTheme {
+            val themeMode by app.themeMode.collectAsState()
+            val systemDark = isSystemInDarkTheme()
+            val useDark = when (themeMode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+                ThemeMode.SYSTEM -> systemDark
+            }
+            val palette = if (useDark) DarkAfkariPalette else LightAfkariPalette
+
+            SideEffect {
+                enableEdgeToEdge(
+                    statusBarStyle = if (useDark) {
+                        SystemBarStyle.dark(palette.canvasTop.toArgb())
+                    } else {
+                        SystemBarStyle.light(palette.canvasTop.toArgb(), palette.canvasTop.toArgb())
+                    },
+                    navigationBarStyle = if (useDark) {
+                        SystemBarStyle.dark(palette.canvasBottom.toArgb())
+                    } else {
+                        SystemBarStyle.light(palette.canvasBottom.toArgb(), palette.canvasBottom.toArgb())
+                    }
+                )
+            }
+
+            AfkariTheme(themeMode = themeMode) {
                 AfkariNavHost(
                     app = app,
-                    openOverdueInitially = openOverdue
+                    openOverdueInitially = openOverdue,
+                    pendingWidgetAction = widgetAction,
+                    onConsumeOverdue = { openOverdue = false },
+                    onConsumeWidgetAction = { widgetAction = null }
                 )
             }
         }
@@ -70,8 +93,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        consumeIntentExtras(intent)
+    }
+
+    private fun consumeIntentExtras(intent: Intent?) {
+        if (intent == null) return
         if (intent.getBooleanExtra(ReminderNotificationHelper.EXTRA_OPEN_OVERDUE, false)) {
             openOverdue = true
+        }
+        val action = intent.getStringExtra(AfkariWidgetProvider.EXTRA_WIDGET_ACTION)
+        if (!action.isNullOrBlank()) {
+            widgetAction = action
         }
     }
 }

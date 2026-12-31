@@ -45,11 +45,13 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.HourglassBottom
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
@@ -121,10 +123,14 @@ import java.util.Locale
 fun HomeScreen(
     viewModel: HomeViewModel,
     openOverdueInitially: Boolean = false,
+    pendingWidgetAction: String? = null,
+    onConsumeOverdue: () -> Unit = {},
+    onConsumeWidgetAction: () -> Unit = {},
     onOpenIdea: (ideaId: Long, quickAction: String?) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
+    val themeMode by viewModel.themeMode.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -139,6 +145,15 @@ fun HomeScreen(
     LaunchedEffect(openOverdueInitially) {
         if (openOverdueInitially) {
             viewModel.selectFilter(IdeaFilter.OVERDUE)
+            onConsumeOverdue()
+        }
+    }
+
+    LaunchedEffect(pendingWidgetAction) {
+        if (!pendingWidgetAction.isNullOrBlank()) {
+            pendingQuickAction = if (pendingWidgetAction == "new_idea") null else pendingWidgetAction
+            showCreateDialog = true
+            onConsumeWidgetAction()
         }
     }
 
@@ -218,11 +233,13 @@ fun HomeScreen(
                 // Top Header matching Image 1
                 HomeHeader(
                     overdueCount = uiState.overdueIdeas.size,
+                    isDark = AfkariColors.isDark,
                     onSettingsClick = {
                         crashLogCache = viewModel.readCrashLog()
                         showSettingsDialog = true
                     },
                     onExportClick = launchExportZip,
+                    onToggleTheme = { viewModel.toggleQuickTheme(AfkariColors.isDark) },
                     onBellClick = { showForgottenDialog = true }
                 )
 
@@ -415,11 +432,18 @@ fun HomeScreen(
     // Settings, Backup & Stability Log Dialog
     if (showSettingsDialog) {
         SettingsDialog(
+            themeMode = themeMode,
             thresholdDays = uiState.reminderThresholdDays,
             notificationsEnabled = uiState.notificationsEnabled,
             crashLogText = crashLogCache,
+            canPinWidget = viewModel.canPinWidget(),
+            onChangeThemeMode = viewModel::setThemeMode,
             onChangeThreshold = viewModel::setReminderThreshold,
             onToggleNotifications = viewModel::setNotificationsEnabled,
+            onPinWidget = {
+                showSettingsDialog = false
+                viewModel.requestPinWidget()
+            },
             onExportBackupZip = {
                 showSettingsDialog = false
                 launchExportZip()
@@ -440,39 +464,41 @@ fun HomeScreen(
 @Composable
 private fun HomeHeader(
     overdueCount: Int,
+    isDark: Boolean,
     onSettingsClick: () -> Unit,
     onExportClick: () -> Unit,
+    onToggleTheme: () -> Unit,
     onBellClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         // RTL Start (right side): Settings + Export buttons
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Soft3DCircleButton(
                 onClick = onSettingsClick,
-                modifier = Modifier.size(42.dp)
+                modifier = Modifier.size(40.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Tune,
                     contentDescription = "الإعدادات",
                     tint = AfkariColors.InkPrimary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
             Soft3DCircleButton(
                 onClick = onExportClick,
-                modifier = Modifier.size(42.dp)
+                modifier = Modifier.size(40.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Download,
                     contentDescription = "نسخ احتياطي",
                     tint = AfkariColors.InkPrimary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
@@ -491,7 +517,7 @@ private fun HomeHeader(
                         shape = RoundedCornerShape(50),
                         elevation = 3.dp,
                         topColor = AfkariColors.OfflinePillBg,
-                        bottomColor = Color(0xFFEFDAB7),
+                        bottomColor = AfkariColors.OfflinePillBottom,
                         borderColor = AfkariColors.HighlightLight.copy(alpha = 0.7f)
                     )
                     .padding(horizontal = 10.dp, vertical = 3.dp),
@@ -513,29 +539,45 @@ private fun HomeHeader(
             }
         }
 
-        // RTL End (left side): Notification Bell with unread dot
-        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        // RTL End (left side): Quick Theme Toggle + Notification Bell with unread dot
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Soft3DCircleButton(
-                onClick = onBellClick,
-                modifier = Modifier.size(42.dp)
+                onClick = onToggleTheme,
+                modifier = Modifier.size(40.dp)
             ) {
                 Icon(
-                    imageVector = if (overdueCount > 0) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
-                    contentDescription = "تنبيهات الأفكار المنسية",
-                    tint = if (overdueCount > 0) AfkariColors.HoneyAccent else AfkariColors.InkPrimary,
-                    modifier = Modifier.size(21.dp)
+                    imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    contentDescription = if (isDark) "الوضع النهاري" else "الوضع الليلي",
+                    tint = if (isDark) AfkariColors.HoneyAccent else AfkariColors.InkPrimary,
+                    modifier = Modifier.size(19.dp)
                 )
             }
-            if (overdueCount > 0) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = (-1).dp, y = 2.dp)
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(AfkariColors.NotificationRed)
-                        .border(2.dp, AfkariColors.CanvasTop, CircleShape)
-                )
+            Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                Soft3DCircleButton(
+                    onClick = onBellClick,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = if (overdueCount > 0) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                        contentDescription = "تنبيهات الأفكار المنسية",
+                        tint = if (overdueCount > 0) AfkariColors.HoneyAccent else AfkariColors.InkPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                if (overdueCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = (-1).dp, y = 2.dp)
+                            .size(11.dp)
+                            .clip(CircleShape)
+                            .background(AfkariColors.NotificationRed)
+                            .border(2.dp, AfkariColors.CanvasTop, CircleShape)
+                    )
+                }
             }
         }
     }
@@ -728,7 +770,7 @@ private fun ForgottenReminderBanner(
                 topColor = AfkariColors.HoneyTop,
                 bottomColor = AfkariColors.HoneyBottom,
                 borderColor = AfkariColors.HighlightLight.copy(alpha = 0.75f),
-                shadowColor = Color(0xFFD1B080)
+                shadowColor = AfkariColors.ShadowWarm
             )
             .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -770,8 +812,8 @@ private fun ForgottenReminderBanner(
         }
         Spacer(modifier = Modifier.height(10.dp))
         Soft3DPillButton(
-            topColor = Color(0xFFFFF5E4),
-            bottomColor = Color(0xFFF6DFB7),
+            topColor = AfkariColors.HoneyButtonTop,
+            bottomColor = AfkariColors.HoneyButtonBottom,
             contentPaddingHorizontal = 24.dp,
             contentPaddingVertical = 7.dp,
             onClick = onShowNow
@@ -810,8 +852,8 @@ private fun IdeaListCard(
             .soft3DSurface(
                 shape = RoundedCornerShape(22.dp),
                 elevation = 7.dp,
-                topColor = if (isOverdue) Color(0xFFFFFBF4) else AfkariColors.CardTop,
-                bottomColor = if (isOverdue) Color(0xFFF8E8CE) else AfkariColors.CardBottom
+                topColor = if (isOverdue) AfkariColors.CardOverdueTop else AfkariColors.CardTop,
+                bottomColor = if (isOverdue) AfkariColors.CardOverdueBottom else AfkariColors.CardBottom
             )
             .combinedClickable(
                 onClick = onOpen,
@@ -871,7 +913,7 @@ private fun IdeaListCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .soft3DInset(shape = RoundedCornerShape(50), backgroundColor = Color(0xFFF1EAE0))
+                                .soft3DInset(shape = RoundedCornerShape(50), backgroundColor = AfkariColors.WellBackground)
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1139,8 +1181,8 @@ private fun FloatingHomeDock(
                 .soft3DSurface(
                     shape = RoundedCornerShape(30.dp),
                     elevation = 14.dp,
-                    topColor = Color(0xFFFDF8F1),
-                    bottomColor = Color(0xFFF2E6D6)
+                    topColor = AfkariColors.DockTop,
+                    bottomColor = AfkariColors.DockBottom
                 )
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

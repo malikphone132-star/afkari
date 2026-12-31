@@ -39,6 +39,9 @@ class MediaStorageManager(private val context: Context) {
     private val cameraCacheDir: File by lazy {
         File(appContext.cacheDir, "camera_cache").apply { mkdirs() }
     }
+    private val exportCacheDir: File by lazy {
+        File(appContext.cacheDir, "export_cache").apply { mkdirs() }
+    }
 
     // Memory-bounded bitmap cache (1/8 of max heap, capped at 24 MB)
     private val maxCacheBytes = ((Runtime.getRuntime().maxMemory() / 8L).coerceAtMost(24L * 1024L * 1024L)).toInt()
@@ -58,6 +61,70 @@ class MediaStorageManager(private val context: Context) {
     fun getFileProviderUri(file: File): Uri {
         val authority = "${appContext.packageName}.fileprovider"
         return FileProvider.getUriForFile(appContext, authority, file)
+    }
+
+    /**
+     * Copies an internal media file to export_cache with a readable filename and real
+     * extension so receiving apps (WhatsApp, Files, Telegram, etc.) see the right name & type.
+     */
+    suspend fun prepareShareableFile(
+        filePath: String?,
+        desiredName: String?,
+        mimeType: String?,
+        fallbackExt: String
+    ): Pair<Uri, String>? = withContext(Dispatchers.IO) {
+        val source = resolveFile(filePath) ?: return@withContext null
+        if (!source.exists() || !source.isFile || source.length() == 0L) return@withContext null
+        cleanOldExportCache()
+
+        val realExt = source.extension.lowercase().ifBlank {
+            resolveExtension(desiredName.orEmpty(), mimeType.orEmpty(), fallbackExt)
+        }
+        val baseRaw = desiredName?.trim().orEmpty()
+            .let { if (it.lowercase().endsWith(".$realExt")) it.dropLast(realExt.length + 1) else it }
+            .ifBlank { source.nameWithoutExtension }
+        val safeBase = sanitizeFileName(baseRaw, fallback = "afkari_item")
+        val targetFile = uniqueFileInDir(exportCacheDir, safeBase, realExt)
+
+        runCatching {
+            source.inputStream().buffered().use { input ->
+                FileOutputStream(targetFile).buffered().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            val resolvedMime = mimeType?.takeIf { it.isNotBlank() && it != "*/*" }
+                ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(realExt)
+                ?: "*/*"
+            getFileProviderUri(targetFile) to resolvedMime
+        }.getOrNull()
+    }
+
+    suspend fun writeTempTextFile(desiredBaseName: String, content: String): Uri =
+        withContext(Dispatchers.IO) {
+            cleanOldExportCache()
+            val safeBase = sanitizeFileName(desiredBaseName, fallback = "afkari_note")
+            val targetFile = uniqueFileInDir(exportCacheDir, safeBase, "txt")
+            targetFile.writeText(content, Charsets.UTF_8)
+            getFileProviderUri(targetFile)
+        }
+
+    private fun cleanOldExportCache() {
+        runCatching {
+            val cutoff = System.currentTimeMillis() - 6L * 60L * 60L * 1000L
+            exportCacheDir.listFiles()?.forEach {
+                if (it.lastModified() < cutoff) it.delete()
+            }
+        }
+    }
+
+    private fun uniqueFileInDir(dir: File, baseName: String, ext: String): File {
+        var candidate = File(dir, "$baseName.$ext")
+        var idx = 2
+        while (candidate.exists()) {
+            candidate = File(dir, "${baseName}_$idx.$ext")
+            idx++
+        }
+        return candidate
     }
 
     fun createCameraTempFile(): Pair<File, Uri> {
@@ -279,7 +346,7 @@ class MediaStorageManager(private val context: Context) {
         }.getOrNull()
     }
 
-    private fun resolveExtension(displayName: String, mimeType: String, fallback: String): String {
+    internal fun resolveExtension(displayName: String, mimeType: String, fallback: String): String {
         val fromName = displayName.substringAfterLast('.', "").lowercase()
         if (fromName.isNotEmpty() && fromName.length <= 8 && fromName.all { it.isLetterOrDigit() }) {
             return fromName
@@ -291,5 +358,16 @@ class MediaStorageManager(private val context: Context) {
     companion object {
         const val MAX_IMAGE_BYTES = 25L * 1024L * 1024L
         const val MAX_FILE_BYTES = 100L * 1024L * 1024L
+
+        fun sanitizeFileName(raw: String, maxLen: Int = 48, fallback: String = "afkari"): String {
+            val cleaned = raw
+                .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .trim('.')
+                .take(maxLen)
+                .trim()
+            return cleaned.ifBlank { fallback }
+        }
     }
 }

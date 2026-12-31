@@ -13,9 +13,11 @@ import com.afkari.app.data.model.IdeaFilter
 import com.afkari.app.data.model.IdeaSortOrder
 import com.afkari.app.data.model.IdeaWithItems
 import com.afkari.app.data.prefs.AppPreferences
+import com.afkari.app.data.prefs.ThemeMode
 import com.afkari.app.data.repo.IdeaRepository
 import com.afkari.app.reminder.ReminderHelper
 import com.afkari.app.util.CrashLogger
+import com.afkari.app.widget.AfkariWidgetProvider
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +61,7 @@ class HomeViewModel(
     val events = _events.asSharedFlow()
 
     val playbackState: StateFlow<AudioPlaybackState> = audioPlayer.state
+    val themeMode: StateFlow<ThemeMode> = app.themeMode
 
     private val errorHandler = CoroutineExceptionHandler { _, throwable ->
         CrashLogger.log(app, "HomeViewModel", throwable)
@@ -168,6 +171,7 @@ class HomeViewModel(
     fun createIdea(title: String, onCreated: (Long) -> Unit) {
         viewModelScope.launch(errorHandler) {
             val id = repository.createIdea(title)
+            AfkariWidgetProvider.updateAllWidgets(app)
             onCreated(id)
         }
     }
@@ -183,6 +187,7 @@ class HomeViewModel(
         viewModelScope.launch(errorHandler) {
             audioPlayer.stop()
             repository.deleteIdea(ideaId)
+            AfkariWidgetProvider.updateAllWidgets(app)
             _events.emit("تم حذف الفكرة بنجاح")
         }
     }
@@ -190,6 +195,7 @@ class HomeViewModel(
     fun dismissReminder(ideaId: Long) {
         viewModelScope.launch(errorHandler) {
             repository.dismissReminder(ideaId)
+            AfkariWidgetProvider.updateAllWidgets(app)
             _events.emit("تم تجاهل التنبيه لهذه الفكرة")
         }
     }
@@ -197,6 +203,7 @@ class HomeViewModel(
     fun markReviewed(ideaId: Long) {
         viewModelScope.launch(errorHandler) {
             repository.markReviewed(ideaId)
+            AfkariWidgetProvider.updateAllWidgets(app)
             _events.emit("تم تسجيل مراجعة الفكرة")
         }
     }
@@ -212,11 +219,32 @@ class HomeViewModel(
         preferences.reminderThresholdDays = days
         thresholdDays.value = days
         bannerDismissed.value = false
+        AfkariWidgetProvider.updateAllWidgets(app)
     }
 
     fun setNotificationsEnabled(enabled: Boolean) {
         preferences.notificationsEnabled = enabled
         notificationsEnabled.value = enabled
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        app.setThemeMode(mode)
+    }
+
+    fun toggleQuickTheme(isCurrentlyDark: Boolean) {
+        app.setThemeMode(if (isCurrentlyDark) ThemeMode.LIGHT else ThemeMode.DARK)
+    }
+
+    fun canPinWidget(): Boolean = AfkariWidgetProvider.canRequestPinWidget(app)
+
+    fun requestPinWidget() {
+        val requested = AfkariWidgetProvider.requestPinWidget(app)
+        viewModelScope.launch {
+            _events.emit(
+                if (requested) "اتبع رسالة النظام لتثبيت الويدجت على الشاشة الرئيسية"
+                else "يمكنك إضافة الويدجت بالضغط مطولاً على شاشة الجوال ثم اختيار الويدجتات ← أفكاري"
+            )
+        }
     }
 
     fun exportFullBackup(destinationUri: Uri) {

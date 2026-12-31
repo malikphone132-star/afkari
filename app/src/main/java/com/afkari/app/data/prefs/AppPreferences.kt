@@ -5,6 +5,12 @@ import android.content.SharedPreferences
 import com.afkari.app.data.model.IdeaSortOrder
 import com.afkari.app.reminder.ReminderHelper
 
+enum class ThemeMode(val label: String) {
+    LIGHT("نهاري"),
+    DARK("ليلي"),
+    SYSTEM("تلقائي")
+}
+
 class AppPreferences(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -30,11 +36,20 @@ class AppPreferences(context: Context) {
         }
         set(value) { prefs.edit().putString(KEY_SORT_ORDER, value.name).apply() }
 
+    var themeMode: ThemeMode
+        get() {
+            val raw = prefs.getString(KEY_THEME_MODE, ThemeMode.LIGHT.name)
+            return runCatching { ThemeMode.valueOf(raw ?: "") }
+                .getOrDefault(ThemeMode.LIGHT)
+        }
+        set(value) { prefs.edit().putString(KEY_THEME_MODE, value.name).apply() }
+
     companion object {
         private const val PREFS_NAME = "afkari_prefs"
         private const val KEY_DID_SEED_V1 = "did_seed_v1"
         private const val KEY_REMINDER_DAYS = "reminder_threshold_days"
         private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
         private const val KEY_SORT_ORDER = "sort_order"
+        private const val KEY_THEME_MODE = "theme_mode"
     }
 }
